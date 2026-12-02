@@ -1,0 +1,2364 @@
+---
+title: "Hepatitis"
+author: "Cristina, Miguel y Jorge"
+date: "2024-02-06"
+output: 
+  html_document:
+      theme: journal
+      toc: yes
+      toc_depth: 6
+      toc_float: yes
+---
+
+
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+# Cargamos las librerias que vamos necesitando a lo largo del codigo
+library(statip)
+library(ggplot2)
+library(readr)
+library(dplyr)
+library(hrbrthemes)
+library(tidyverse)  
+library(cluster)    
+library(factoextra)
+library(rpart)
+library(rpart.plot)
+library(caret)
+library(randomForest)
+library(naivebayes)
+library(purrr)
+library(xgboost)
+library(DiagrammeR)
+library(mlbench)
+library(pROC)
+library(MLmetrics)
+library(xgboost)
+library(knitr)
+library(kableExtra)
+library(DALEX)
+library(counterfactuals)
+library(iml)
+
+
+```
+
+
+
+# Introducción
+
+**Información de los autores**
+Este proyecto ha sido realizado por El grupo 3 del grado de Ciencia e Ingeniería de datos para la asignatura de Aprendizaje Automático I que cuanta con los siguientes integrantes:
+
++ **Cristina Rodríguez Ayllón**
++ **Jorge Bailez Martínez**
++ **Miguel Suárez Viqueira**
+
+El conjunto de datos con en el que trabajamos trata de pacientes egipcios que se sometieron a dosis de tratamiento para el VHC durante aproximadamente 18 meses.
+Los datos han sido extraídos del repositorio [repositorio UCI Machine Learning](https://archive.ics.uci.edu/dataset/503/hepatitis+c+virus+hcv+for+egyptian+patients) . 
+
+Egipto tiene la mayor prevalencia de VHC en el mundo, lo que convierte a este conjunto de datos en una fuente de información valiosa para entender mejor la enfermedad y su tratamiento. El análisis de estos datos puede proporcionar una visión detallada de la eficacia del tratamiento, los factores que pueden influir en los resultados del mismo y las tendencias que pueden ayudar a mejorar las estrategias de tratamiento en el futuro.
+
+En este informe, se realizará un análisis exhaustivo de los datos, explorando las características de los pacientes, la duración y la respuesta al tratamiento, y otros factores relevantes. El objetivo es obtener una comprensión más profunda de la lucha contra el VHC en Egipto y proporcionar una base sólida para futuras investigaciones y tratamientos.
+
+Según la descripción oficial de los datos, las variables que conforman el conjunto de datos son:
+
++ Age: Edad
++ Gender: Género
++ BMI: Índice de masa corporal
++ Fever: Fiebre
++ Nausea/Vomting: Náuseas/Vómito
++ Headache: Dolor de cabeza
++ Diarrhea: Diarrea
++ Fatigue & generalized bone ache: Fatiga y dolor óseo generalizado
++ Jaundice: Ictericia
++ Epigastric pain: Dolor epigástrico
++ WBC: Glóbulos blancos de la sangre
++ RBC: Glóbulos rojos de la sangre
++ HGB: Hemoglobina
++ Plat: Plaquetas
++ AST 1: relación aspartato transaminasa
++ ALT 1: relación alanina transaminasa semana 1
++ ALT4: relación alanina transaminasa semana 4
++ ALT 12:	relación alanina transaminasa semana 12
++ ALT 24: relación alanina transaminasa semana 24
++ ALT 36: relación alanina transaminasa semana 36
++ ALT 48: relación alanina transaminasa semana 48
++ ALT after 24 w: relación alanina transaminasa semana 24
++ RNA Base: Base de ARN
++ RNA 4: ARN semana 4
++ RNA 12: ARN semana 12
++ RNA EOT: ARN al final del tratamiento 
++ RNA EF: Factor de elongación del ARN
++ Baseline histological Grading: Clasificación histológica inicial	
++ Baselinehistological staging: Estadificación histológica basal
+
+Nuestro target será Baselinehistological staging {F0, F1, F2, F3, F4}. Estas etiquetas representan diferentes niveles de pronóstico de la fibrosis hepática: sin fibrosis (F0), fibrosis portal (F1), pocos septos (F2),
+muchos septos (F3) y cirrosis (F4).
+
+```{r}
+
+
+# Crear un dataframe con los nombres de las variables y sus descripciones
+variables_description <- data.frame(
+  Variable = c("Age", "Gender", "BMI", "Fever", "Nausea/Vomiting", "Headache", "Diarrhea", 
+               "Fatigue & Generalized Bone Ache", "Jaundice", "Epigastric Pain", "WBC", "RBC", 
+               "HGB", "Plat", "AST 1", "ALT 1", "ALT4", "ALT 12", "ALT 24", "ALT 36", "ALT 48", 
+               "ALT after 24 w", "RNA Base", "RNA 4", "RNA 12", "RNA EOT", "RNA EF", 
+               "Baseline Histological Grading", "Baseline Histological Staging"),
+  Description = c("Edad", "Género", "Índice de masa corporal", "Fiebre", "Náuseas/Vómito", 
+                  "Dolor de cabeza", "Diarrea", "Fatiga y dolor óseo generalizado", "Ictericia", 
+                  "Dolor epigástrico", "Glóbulos blancos de la sangre", "Glóbulos rojos de la sangre", 
+                  "Hemoglobina", "Plaquetas", "Relación aspartato transaminasa", 
+                  "Relación alanina transaminasa semana 1", "Relación alanina transaminasa semana 4", 
+                  "Relación alanina transaminasa semana 12", "Relación alanina transaminasa semana 24", 
+                  "Relación alanina transaminasa semana 36", "Relación alanina transaminasa semana 48", 
+                  "Relación alanina transaminasa después de 24 semanas", "Base de ARN", 
+                  "ARN semana 4", "ARN semana 12", "ARN al final del tratamiento", 
+                  "Factor de elongación del ARN", "Clasificación histológica inicial", 
+                  "Estadificación histológica basal")
+)
+
+# Mostrar la tabla
+kable(variables_description, format = "html", table.attr = "style='width:100%'") %>%
+  kable_styling(bootstrap_options = c("striped", "hover", "condensed", "responsive"))
+
+```
+
+# Business understanding
+Planteamos algunas preguntas sobre nuestros datos:
+
+* ¿Qué tanto influye la cantidad de las células rojas de la sangre?
+* ¿Cuánta diferencia hay con la alanina-transaminasa entre la semana 1 y la semana 36?
+* ¿Cuánta diferencia hay con entre los ARN al principio y al final del tratamiento?
+
+# Data understanding
+
+A continuación, leemos los datos y vemos el tipo de variables.
+
+
+```{r lectura, warning=FALSE}
+# lectura de datos en csv
+datosHepatitis_sinformato<-read.csv("datos/HCV-Egy-Data.csv")
+# Cambiamos el nombre de las variables 
+
+datosHepatitis<-read.csv("datos/datosHepatitis.csv")
+ntotal <- dim(datosHepatitis)[1] # numero de observaciones
+ptotal <- dim(datosHepatitis)[2] # numero de columnas
+
+
+```
+
+
+Comprobamos que tenemos $n=$```r ntotal``` observaciones y $p=$```r ptotal``` variables en la base de datos.
+
+## Target (Baselinehistological staging) MODIFICADO
+Lo primero que vamos a hecer es observar de que tipo es y que valores tiene.
+```{r}
+table(datosHepatitis$Baselinehistological_staging)
+
+```
+Podemos ver que los resultados varían entre Fibrosis portal (F1), Pocos septos (F2),
+Muchos septos (F3), cirrosis (F4). Como podemos decir que F3 y F4 son niveles preocupantes en el transcurso de la hepatitis dividiremos nuestro target en F1 y F2 por un lado (0) y F3 y F4 por otro (1) de la siguente manera:
+
+```{r}
+target_binario <- ifelse(datosHepatitis$Baselinehistological_staging %in% c(1, 2), 0, 1)  
+
+datosHepatitis$Baselinehistological_staging = target_binario 
+
+```
+
+## Partición de los datos
+Realizamos la división de nuestros datos en 3 muestras: entrenamiento, validación y test.
+
+```{r particion}
+# mediante una semilla conseguimos que el ejercicio sea reproducible
+set.seed(1)
+
+
+# creamos índices
+indices <- 1:ntotal
+ntrain <- ntotal * .5
+ntest <- ntotal * .25
+nval <- ntotal - (ntrain+ntest)
+indices.train <- sample(indices, ntrain, replace = FALSE)
+indices.test <- sample(indices[-indices.train],ntest,replace=FALSE)
+indices.val <- indices[-c(indices.train,indices.test)]
+
+# Usamos el 50% de la base de datos como conjunto de entrenamiento
+# 25% para test
+# 25% para validación
+train  <- datosHepatitis[indices.train, ]
+test   <- datosHepatitis[indices.test, ]
+val   <- datosHepatitis[indices.val, ]
+
+```
+
+Vamos a echarle un ojo a las variables (de qué tipo son, que valores toman...):
+
+```{r}
+str(train)
+```
+
+
+# Análisis exploratorio de datos
+## Variables
+
+### Target (Baselinehistological staging) MODIFICADO
+
+Como ya hemos comentado, nuestro target es ahora binaria asi clasificamos con 0 los niveles más (F2 yF2) y como 1 los niveles mas críticos (F3 y F4). Por ello ahora simplemnte comprobaremos la cantidad de unos y ceros que nos han quedado.
+```{r}
+
+table(train$Baselinehistological_staging)
+
+```
+
+Observamos que el número de pacientes con un grado de hepatitis más crítico es ligeramente mayor, pero ambos son casi iguales.
+
+### Baseline histological Grading
+```{r}
+
+train %>%
+  ggplot(aes(x = Baseline_histological_Grading, fill = factor(Baselinehistological_staging))) +
+  geom_bar(position = "dodge", alpha = 0.8, stat = "count") +
+  labs(x = "Baseline histological Grading", y = "Count", fill = "target_binario") +
+  ggtitle("Distribución de Baseline histological Grading por categoría de target_binario") +
+  theme_minimal()
+
+t.test(Baseline_histological_Grading ~ Baselinehistological_staging, data = train)
+
+
+
+```
+
+
+Como podemos observar con la prueba estadística realiza, podemos concluir hay suficiente evidencia para concluir que hay una diferencia significativa entre las variables los grupos. 
+
+
+
+### Características Biodemográficas
+Nuestro dataset contiene la edad, el género y el índice de masa corporal de cada paciente tratado. Podemos observar con unos simples comandos podemos ver mucha información sobre estos.
+
+**Edad**
+
+```{r}
+summary(train$Age)
+```
+
+Así observamos que la edad mínima es de 32 años, la máxima de 61 y la media está en los 46 años aproximadamente. Por ello podemos concluir que todos los pacientes son adultos entre los 32 y 61 años.
+
+**Género**
+
+```{r}
+table(train$Gender)
+```
+
+Teniendo en cuenta que el 1 corresponde a hombres y el 2 a mujeres observamos que hay muy pocos más hombres que mujeres que se someten al tratamiento
+
+**Índice de masa corporal**
+
+```{r}
+summary(train$BMI)
+table(train$BMI)
+```
+En cuanto al IMC, el valor mínimo que tenemos es 22, el máximo 35 y la media es de 28.7. Por ello concluimos que, siendo menor 18,5 seria insuficiencia de peso y mayor de 30 sobrepeso, hay 266 pacientes con obesidad y 426 con un peso normal por lo que mayoritariamente los pacientes tienen un peso normal.
+
+
+### Síntomas
+Entre las variables podemos encontrar si los pacientes tienen síntomas (1) o no (2). Entre los sintomas tenemos: fiebre,náuseas/vómito, dolor de cabeza, diarrea, fatiga y dolor óseo generalizado, ictericia y dolor epigástrico.
+
+#### Fiebre
+```{r}
+# fiebre
+table(train$Fever) 
+
+
+ggplot(train, aes(x = factor(Fever))) +
+  geom_bar(fill = "lightblue", color = "black") +
+  theme_minimal() +
+  labs(title = "Distribución de Fiebre")
+
+# relación con el target
+
+ggplot(data = train, aes(x = Fever, fill = as.factor(Baselinehistological_staging))) +
+  geom_bar()+
+  labs(title = "Relación Fiebre - target")
+
+# prueba de chi cuadrado
+chisq.test(table(train$Fever,train$Baselinehistological_staging))
+```
+Podemos observar que ligeramente encontramos más pacientes que no presentan fiebre, con un 51% del total de pacientes. 
+
+Al hacer la comparación con el target, no observamos ninguna diferencia significativa que confirme el hecho de que presentar o no fiebre esté relacionado con tener un grado más o menos bajo de hepatitis.
+
+#### Náuseas y vómitos
+```{r}
+# Nauseas y vomitos
+table(train$Nausea_Vomiting) 
+
+
+ggplot(train, aes(x = factor(Nausea_Vomiting))) +
+  geom_bar(fill = "lightblue", color = "black") +
+  theme_minimal() +
+  labs(title = "Distribución de Nausea y Vomitos")
+
+# Relación con el target
+
+ggplot(data = train, aes(x = Nausea_Vomiting, fill = as.factor(Baselinehistological_staging))) +
+  geom_bar()+
+  labs(title = "Relación Nauseas/Vomitos - target")
+
+# prueba de chi cuadrado
+chisq.test(table(train$Nausea_Vomiting,train$Baselinehistological_staging))
+```
+Podemos observar que ligeramente encontramos más pacientes que si presentan náuseas y vómitos, con un 50,7% del total de pacientes. 
+
+Al hacer la comparación con el target, no observamos ninguna diferencia significativa que confirme el hecho de que presentar o no náuseas y vómitos esté relacionado con tener un grado más o menos bajo de hepatitis.
+
+#### Dolor de cabeza
+```{r}
+# Dolor de cabeza
+table(train$Headache) 
+
+
+ggplot(train, aes(x = factor(Headache))) +
+  geom_bar(fill = "lightblue", color = "black") +
+  theme_minimal() +
+  labs(title = "Distribución de Dolor de cabeza")
+
+# Relación con el target
+
+ggplot(data = train, aes(x = Headache, fill = as.factor(Baselinehistological_staging))) +
+  geom_bar()+
+  labs(title = "Relación Dolor de cabeza - target")
+
+# prueba de chi cuadrado
+chisq.test(table(train$Headache,train$Baselinehistological_staging))
+```
+Podemos observar que ligeramente encontramos más pacientes que no presentan dolor de cabeza, con un 50,4% del total de pacientes. 
+
+Al hacer la comparación con el target, no observamos ninguna diferencia significativa que confirme el hecho de que presentar o no dolor de cabeza esté relacionado con tener un grado más o menos bajo de hepatitis.
+
+#### Diarrea
+```{r}
+# Diarrea
+table(train$Diarrhea) 
+
+ggplot(train, aes(x = factor(Diarrhea))) +
+  geom_bar(fill = "lightblue", color = "black") +
+  theme_minimal() +
+  labs(title = "Distribución de Diarrea")
+
+# Relación con el target
+
+ggplot(data = train, aes(x = Diarrhea, fill = as.factor(Baselinehistological_staging))) +
+  geom_bar()+
+  labs(title = "Relación Diarrea - target")
+
+
+# prueba de chi cuadrado
+chisq.test(table(train$Diarrhea,train$Baselinehistological_staging))
+
+```
+Podemos observar que ligeramente encontramos más pacientes que no presentan diarrea, con un 50,9% del total de pacientes. 
+
+Al hacer la comparación con el target, no observamos ninguna diferencia significativa que confirme el hecho de que presentar o no diarrea esté relacionado con tener un grado más o menos bajo de hepatitis.
+
+#### Fatiga y dolor óseo generalizado
+```{r}
+# Fatiga
+table(train$Fatigue_GeneralizedBoneAche) 
+
+ggplot(train, aes(x = factor(Fatigue_GeneralizedBoneAche))) +
+  geom_bar(fill = "lightblue", color = "black") +
+  theme_minimal() +
+  labs(title = "Distribución de Fatiga y dolor óseo generalizado")
+
+# Relación con el target
+
+ggplot(data = train, aes(x = Fatigue_GeneralizedBoneAche, fill = as.factor(Baselinehistological_staging))) +
+  geom_bar()+
+  labs(title = "Relación Fatiga y dolor óseo generalizado - target")
+
+# prueba chi cuadrado 
+chisq.test(table(train$Fatigue_GeneralizedBoneAche,train$Baselinehistological_staging))
+```
+Podemos observar que ligeramente encontramos más pacientes que si presentan fatiga y dolor óseo generalizado, con un 50,3% del total de pacientes. 
+
+Al hacer la comparación con el target, no observamos ninguna diferencia significativa que confirme el hecho de que presentar o no fatiga y dolor óseo generalizado esté relacionado con tener un grado más o menos bajo de hepatitis.
+
+#### Ictericia
+```{r}
+table(train$Jaundice) 
+
+ggplot(train, aes(x = factor(Jaundice))) +
+  geom_bar(fill = "lightblue", color = "black") +
+  theme_minimal() +
+  labs(title = "Distribución de Ictericia")
+
+# Relación con el target
+
+ggplot(data = train, aes(x = Jaundice, fill = as.factor(Baselinehistological_staging))) +
+  geom_bar()+
+  labs(title = "Relación Ictericia - target")
+
+# prueba chi-cuadrado
+chisq.test(table(train$Jaundice,train$Baselinehistological_staging))
+```
+Podemos observar que ligeramente encontramos más pacientes que si presentan ictericia (coloración amarillenta en piel, membranas mucosas o los ojos) y dolor óseo generalizado, con un 50,7% del total de pacientes. 
+
+Al hacer la comparación con el target, no observamos ninguna diferencia significativa que confirme el hecho de que presentar o no ictericia esté relacionado con tener un grado más o menos bajo de hepatitis, esta teoría se refuerza al hacer el test de chi-cuadrado, al obtener un p-valor mayor a 0.05 y por tanto no poder rechazar la hipótesis nula la cual afirma que las variables son independientes.
+
+#### Dolor epigástrico
+```{r}
+table(train$Epigastric_pain) 
+
+ggplot(train, aes(x = factor(Epigastric_pain))) +
+  geom_bar(fill = "lightblue", color = "black") +
+  theme_minimal() +
+  labs(title = "Distribución de Dolor epigástrico")
+
+# Relación con el target
+
+ggplot(data = train, aes(x = Epigastric_pain, fill = as.factor(Baselinehistological_staging))) +
+  geom_bar()+
+  labs(title = "Relación Dolor epigástrico - target")
+
+# prueba chi-cuadrado
+chisq.test(table(train$Epigastric_pain,train$Baselinehistological_staging))
+```
+Podemos observar que encontramos el mismo número de pacientes que si presentan dolor epigástrico como de pacientes que no lo presentan. 
+
+Al hacer la comparación con el target, no observamos ninguna diferencia significativa que confirme el hecho de que presentar o no dolor epigástrico esté relacionado con tener un grado más o menos bajo de hepatitis.
+
+
+### Hematología
+Podemos observar como también encontramos varias variables que podemos agrupar por pertenecer al estudio de la sangre y de los órganos que la producen. Estas variables son: células blancas de la sangre, células rojas de la sangre, hemoglobina y plaquetas.
+
+
+
+###### Glóbulos blancos en sangre (WBC)
+
+```{r}
+
+# clasificar los niveles de globulos blancos en bajos, correctos o altos, para poder hacer una tabla con ello
+
+bajos_WBC <- train %>% filter(WBC < 4000) %>% nrow()
+correctos_WBC <- train %>% filter(WBC >= 4000 & WBC < 11000) %>% nrow()
+altos_WBC <- train %>% filter(WBC >= 11000) %>% nrow()
+
+# Creamos la tabla que está en "datos_WBC"
+datos_WBC <- c(bajos_WBC,correctos_WBC, altos_WBC)
+variables_WBC <- c("bajos","correctos", "altos")
+names(datos_WBC) <- variables_WBC
+
+print(datos_WBC)
+
+
+# Total de datos
+total_datos <- nrow(train)
+# Porcentaje de valores bajos
+porcentaje_bajos_WBC <- (bajos_WBC / total_datos) * 100
+# Porcentaje de valores correctos
+porcentaje_correctos_WBC <- (correctos_WBC / total_datos) * 100
+# Porcentaje de valores altos
+porcentaje_altos_WBC <- (altos_WBC / total_datos) * 100
+# Mostrar los resultados
+cat("Porcentaje de valores bajos:", porcentaje_bajos_WBC, "%\n")
+cat("Porcentaje de valores correctos:", porcentaje_correctos_WBC, "%\n")
+cat("Porcentaje de valores altos:", porcentaje_altos_WBC, "%\n")
+
+
+# Creamos un histograma de todos los niveles de globulos blancos
+hist(train$WBC, main="Histograma de Glóbulos blancos", xlab="Número de globulos blancos", ylab="Frecuencia", col="lightblue")
+
+## Diagrama de barras de datos_WBC
+df_recuento_WBC <- data.frame(categoria = names(datos_WBC), recuento= as.numeric(datos_WBC))
+
+ggplot(df_recuento_WBC, aes(x = categoria, y = recuento, fill = categoria)) +
+  geom_bar(stat = "identity") +
+  labs(title = "Clasificación niveles Glóbulos blancos",
+       x = "",
+       y = "") +
+  theme_minimal() +
+  theme(legend.position = "none")
+
+```
+
+Clasificamos en 3 grupos los niveles de glóbulos blancos: bajos, altos y correctos. Podemos observar que el 75% de personas tienen valores correctos [entre 4000 y 11000 por micro litro de sangre] mientras que el 25% tienen riesgo por exceso o falta de glóbulos blancos. 
+
+
+
+```{r}
+
+# Relación con el target WBC
+
+ggplot(train, aes(x = WBC, colour = as.factor(Baselinehistological_staging))) +
+  geom_density(lwd=2, linetype=1)
+
+
+
+```
+
+
+
+
+###### Glóbulos rojos en sangre (RBC)
+
+```{r}
+
+bajos_RBC <- nrow(train[train$RBC < 3000000, ])
+correctos_RBC <- nrow(train[train$RBC >= 3000000 & train$RBC < 5000000, ])
+altos_RBC <- nrow(train[train$RBC >= 5000000, ])
+
+# Creamos la tabla que está en "datos_RBC"
+datos_RBC <- c(bajos_RBC,correctos_RBC, altos_RBC)
+variables_RBC <- c("bajos","correctos","altos")
+names(datos_RBC) <- variables_RBC
+print(datos_RBC)
+
+
+# Total de datos
+total_datos <- nrow(train)
+# Porcentaje de valores bajos
+porcentaje_bajos_RBC <- (bajos_RBC / total_datos) * 100
+# Porcentaje de valores correctos
+porcentaje_correctos_RBC <- (correctos_RBC / total_datos) * 100
+# Porcentaje de valores altos
+porcentaje_altos_RBC <- (altos_RBC / total_datos) * 100
+# Mostrar los resultados
+cat("Porcentaje de valores bajos:", porcentaje_bajos_RBC, "%\n")
+cat("Porcentaje de valores correctos:", porcentaje_correctos_RBC, "%\n")
+cat("Porcentaje de valores altos:", porcentaje_altos_RBC, "%\n")
+
+
+## Diagrama de barras de datos_RBC
+df_recuento <- data.frame(categoria = names(datos_RBC), recuento= as.numeric(datos_RBC))
+
+ggplot(df_recuento, aes(x = categoria, y = recuento, fill = categoria)) +
+  geom_bar(stat = "identity") +
+  labs(title = "Clasificación niveles Glóbulos rojos",
+       x = "",
+       y = "") +
+  theme_minimal() +
+  theme(legend.position = "none")
+```
+
+La gran mayoría de personas tienen el nivel de glóbulos rojos correctos, no hay nadie con poca cantidad y hay muy poca gente con cantidades mayores a lo "debido".
+
+
+
+```{r}
+########## relación con el target RBC
+
+
+
+ggplot(train, aes(x = RBC, colour = as.factor(Baselinehistological_staging))) +
+  geom_density(lwd=2, linetype=1)
+
+
+
+
+```
+
+
+
+
+
+###### Hemoglobina (HGB)
+
+
+```{r}
+
+# función para filtrar la hemoglobina
+check_hemoglobin <- function(Gender, HGB) {
+  if (Gender == 1) {
+    if (HGB < 14) {
+      return("Bajo")
+    } else if (HGB >= 14 & HGB < 17.5) {
+      return("Normal")
+    } else {
+      return("Alto")
+    }
+  } else if (Gender == 2) {
+    if (HGB < 12.3) {
+      return("Bajo")
+    } else if (HGB >= 12.3 & HGB < 15.3) {
+      return("Normal")
+    } else {
+      return("Alto")
+      
+    }
+  }
+}
+# guardar en la tabla resultados totales
+resultados_totales_HGB <- apply(train, 1, function(row) {
+  check_hemoglobin(row["Gender"], row["HGB"])
+})
+
+tabla_resultados_totales_HGB <- table(resultados_totales_HGB)
+tabla_resultados_totales_HGB
+
+
+# Filtrar el la tabla por géneros
+hombres_HGB <- subset(train, Gender == 1)
+mujeres_HGB <- subset(train, Gender == 2)
+
+resultados_hombres_HGB <- sapply(hombres_HGB$HGB, function(hb) {
+  check_hemoglobin(1, hb)
+})
+
+
+resultados_mujeres_HGB <- sapply(mujeres_HGB$HGB, function(hb) {
+  check_hemoglobin(2, hb)
+})
+
+# Contar cuántos hombres y mujeres tienen cada nivel de hemoglobina
+tabla_resultados_hombres_HGB <- table(resultados_hombres_HGB)
+tabla_resultados_mujeres_HGB <- table(resultados_mujeres_HGB)
+
+tabla_resultados_hombres_HGB
+tabla_resultados_mujeres_HGB
+
+## Diagrama de barras de niveles de Hemoglobina juntando hombres y mujeres
+df_recuento_totales_HGB <- data.frame(categoria = names(tabla_resultados_totales_HGB), recuento= as.numeric(tabla_resultados_totales_HGB))
+
+ggplot(df_recuento_totales_HGB, aes(x = categoria, y = recuento, fill = categoria)) +
+  geom_bar(stat = "identity") +
+  labs(title = "Recuento de los niveles de Hemoglobina totales",
+       x = "",
+       y = "Nº de personas") +
+  theme_minimal() +
+  theme(legend.position = "none")
+
+## Diagrama de barras de niveles de Hemoglobina de hombres
+df_recuento_hombres_HGB <- data.frame(categoria = names(tabla_resultados_hombres_HGB), recuento= as.numeric(tabla_resultados_hombres_HGB))
+
+ggplot(df_recuento_hombres_HGB, aes(x = categoria, y = recuento, fill = categoria)) +
+  geom_bar(stat = "identity") +
+  labs(title = "Recuento de los niveles de Hemoglobina de hombres",
+       x = "",
+       y = "Nº de personas") +
+  theme_minimal() +
+  theme(legend.position = "none")
+
+## Diagrama de barras de niveles de Hemoglobina de mujeres
+df_recuento_mujeres_HGB <- data.frame(categoria = names(tabla_resultados_mujeres_HGB), recuento= as.numeric(tabla_resultados_mujeres_HGB))
+
+ggplot(df_recuento_mujeres_HGB, aes(x = categoria, y = recuento, fill = categoria)) +
+  geom_bar(stat = "identity") +
+  labs(title = "Recuento de los niveles de Hemoglobina de mujeres",
+       x = "",
+       y = "Nº de personas") +
+  theme_minimal() +
+  theme(legend.position = "none")
+
+
+```
+Podemos observar que la mayor parte de los hombres tienen los niveles de hemoglobina bajos, mientras que en las mujeres hay una gran similitud entre los niveles bajos y los normales.
+
+
+
+```{r}
+# Relación con el target HGB
+table(train$HGB)
+ggplot(data = train, aes(x =HGB , fill = as.factor(Baselinehistological_staging))) +
+  geom_bar()+
+  labs(title = "Relación hemoglobina - target")
+ggplot(train, aes(x = HGB, colour = as.factor(Baselinehistological_staging))) +
+  geom_density(lwd=2, linetype=1)
+
+# prueba de chi cuadrado
+chisq.test(table(train$HGB,train$Baselinehistological_staging))
+```
+
+
+
+
+
+###### Plaquetas (Plat)
+```{r}
+
+
+bajos_Plat <- nrow(train[train$Plat < 100000, ])
+correctos_Plat <- nrow(train[train$Plat >= 100000 & train$Plat < 255000, ])
+altos_Plat <- nrow(train[train$Plat > 255000, ])
+
+datos_Plat <- c(bajos_Plat,correctos_Plat, altos_Plat)
+variables_Plat <- c("bajos","correctos", "altos")
+names(datos_Plat) <- variables_Plat
+print(datos_Plat)
+
+
+# Total de datos
+total_datos <- nrow(train)
+# Porcentaje de valores bajos
+porcentaje_bajos_Plat <- (bajos_Plat / total_datos) * 100
+# Porcentaje de valores correctos
+porcentaje_correctos_Plat <- (correctos_Plat / total_datos) * 100
+# Porcentaje de valores altos
+porcentaje_altos_Plat <- (altos_Plat / total_datos) * 100
+# Mostrar los resultados
+cat("Porcentaje de valores bajos:", porcentaje_bajos_Plat, "%\n")
+cat("Porcentaje de valores correctos:", porcentaje_correctos_Plat, "%\n")
+cat("Porcentaje de valores altos:", porcentaje_altos_Plat, "%\n")
+
+
+## Diagrama de barras de datos_Plat
+df_recuento_Plat <- data.frame(categoria = names(datos_Plat), recuento= as.numeric(datos_Plat))
+
+ggplot(df_recuento_Plat, aes(x = categoria, y = recuento, fill = categoria)) +
+  geom_bar(stat = "identity") +
+  labs(title = "Clasificación niveles de Plaquetas",
+       x = "",
+       y = "") +
+  theme_minimal() +
+  theme(legend.position = "none")
+
+
+hist(train$Plat, main="Histograma de niveles de Plaquetas", xlab="Número de Plaquetas", ylab="Frecuencia", col="lightblue")
+
+```
+
+En cuanto a los niveles de plaquetas, el 95% de las personas tienen los niveles de plaquetas correctos [entre 100000 y 250000]. Por otro lado, el 5% tiene niveles de riesgo por escasez de plaquetas y nadie tiene niveles de riesgo por exceso.
+
+
+```{r}
+# relación con el target Plat
+
+ggplot(train, aes(x = Plat, colour = as.factor(Baselinehistological_staging))) +
+  geom_density(lwd=2, linetype=1)
+
+```
+
+
+### Relación aspartato transaminasa
+
+Existen 2 tipos diferentes de transaminasas, la AST y la ALT (también denominadas GOT y GPT, respectivamente). El nivel de transaminasas proporciona información sobre la inflamación hepática y la destrucción de células hepáticas, pero los valores  bajos o normales no excluyen la existencia de enfermedad en el hígado ni los valores muy elevados indican necesariamente una enfermedad avanzada.
+
+```{r}
+summary(train$AST_1)
+
+# Histograma distribución
+ggplot(train, aes(x=AST_1)) +
+  geom_histogram(aes(y=..density..), colour="black", fill="lightblue") +
+  geom_density(alpha=.2, fill="white") +
+  labs(title="Histograma y Densidad de 'AST_1'", x="'AST_1'", y="Densidad")
+```
+
+
+
+```{r}
+# relación con el target 
+ggplot(train, aes(x = AST_1, colour = as.factor(Baselinehistological_staging))) +
+  geom_density(lwd=2, linetype=1)
+
+
+```
+Hemos podido comprobar con la prueba de Chi-cuadrado que esta variable y el target no están relacionados.
+
+### Relación alanina transaminasa
+
+#### Alanina transaminasa semana 1
+```{r}
+summary(train$ALT_1)
+
+# Histograma distribución
+ggplot(train, aes(x=ALT_1)) +
+  geom_histogram(aes(y=..density..), colour="black", fill="lightblue") +
+  geom_density(alpha=.2, fill="white") +
+  labs(title="Histograma y Densidad de 'ALT_1'", x="'ALT_1'", y="Densidad")
+```
+
+
+#### Alanina transaminasa semana 4
+```{r}
+summary(train$ALT4)
+# Histograma distribución
+ggplot(train, aes(x=ALT4)) +
+  geom_histogram(aes(y=..density..), colour="black", fill="lightblue") +
+  geom_density(alpha=.2, fill="white") +
+  labs(title="Histograma y Densidad de 'ALT4'", x="'ALT4'", y="Densidad")
+```
+
+
+#### Alanina transaminasa semana 12
+```{r}
+summary(train$ALT_12)
+# Histograma distribución
+ggplot(train, aes(x=ALT_12)) +
+  geom_histogram(aes(y=..density..), colour="black", fill="lightblue") +
+  geom_density(alpha=.2, fill="white") +
+  labs(title="Histograma y Densidad de 'ALT_12'", x="'ALT_12'", y="Densidad")
+```
+
+
+#### Alanina transaminasa semana 24
+```{r}
+summary(train$ALT_24)
+# Histograma distribución
+ggplot(train, aes(x=ALT_24)) +
+  geom_histogram(aes(y=..density..), colour="black", fill="lightblue") +
+  geom_density(alpha=.2, fill="white") +
+  labs(title="Histograma y Densidad de 'ALT_24'", x="'ALT_24'", y="Densidad")
+```
+
+
+#### Alanina transaminasa semana 36
+```{r}
+summary(train$ALT_36)
+# Histograma distribución
+ggplot(train, aes(x=ALT_36)) +
+  geom_histogram(aes(y=..density..), colour="black", fill="lightblue") +
+  geom_density(alpha=.2, fill="white") +
+  labs(title="Histograma y Densidad de 'ALT_36'", x="'ALT_36'", y="Densidad")
+```
+
+
+#### Alanina transaminasa semana 48
+```{r}
+summary(train$ALT_48)
+# Histograma distribución
+ggplot(train, aes(x=ALT_48)) +
+  geom_histogram(aes(y=..density..), colour="black", fill="lightblue") +
+  geom_density(alpha=.2, fill="white") +
+  labs(title="Histograma y Densidad de 'ALT_48'", x="'ALT_48'", y="Densidad")
+```
+
+
+
+#### Enfrentamiento con el target
+
+Se puede apreciar como en nuestras variables encontramos como la alanina-transaminasa evoluciona tras las semanas. Con un diagrama de cajas se puede ver mas claramente el avance de este.
+
+La alanina aminotransferasa (ALT) es una enzima que se produce en el hígado y su elevación puede indicar inflamación hepática1. En pacientes con hepatitis, especialmente hepatitis C, es común ver niveles elevados de ALT1.
+
+Sin embargo, los niveles de ALT no son un buen marcador de daño hepático ni de cambios en la salud del hígado, dado que el propio virus de la hepatitis C provoca oscilaciones de elevación y disminución de los niveles de esta enzima1. Hasta un tercio de las personas con hepatitis C crónica tienen siempre niveles normales de ALT, incluso cuando ya presentan un daño hepático grave
+```{r}
+
+
+
+boxplot(train[, c("ALT_1", 
+                  "ALT4", 
+                  "ALT_12", 
+                  "ALT_24", 
+                  "ALT_36", 
+                  "ALT_48")],
+        names = c("S.1", "S.4", "S.12", "S.24", "S.36", "S.48"),
+        outline = FALSE)
+
+```
+
+Se puede ver como durante las semanas 1, 4, 12 y 24 la alanina transaminasa se mantiene estable pero en la semana 36 y 38 vemos que los valores mínimos son más pequeños que en las semanas previas. 
+
+
+##### Alanina después de 24 semanas
+
+Observando las variables de alanina transaminasa, al nuestro modelo tratarse de ver la efectividad del tratamiento al que se han sometido los pacientes, encontramos una variable que nos llama especialmente la atención, esta es ALT_after_24_w, ya que se trata de la alanina medida 24 semanas después del tratamiento.
+
+```{r}
+summary(train$ALT_after_24_w)
+
+boxplot(train[, c("ALT_after_24_w")],
+        names = c("after.24"),
+        outline = FALSE)
+```
+Una vez observada la variable más detenidamente, se puede ver una clara reducción de la alanina transaminasa. Ahora lo comprobamos con el target.
+
+```{r}
+ggplot(train, aes(x = ALT_after_24_w, colour = as.factor(Baselinehistological_staging))) +
+  geom_density(lwd=2, linetype=1)
+```
+No se puede ver ninguna relación clara con el target, por lo que trataremos de binarizar la variable, teniendo en cuenta que los niveles normales de alananina transaminasa son entre 4 y 36 unidades por litro.
+
+```{r}
+train$ALT_after_24_w <- as.integer(train$ALT_after_24_w >= 30)
+test$ALT_after_24_w <- as.integer(test$ALT_after_24_w >= 30)
+
+ggplot(data = train, aes(x = ALT_after_24_w, fill = as.factor(Baselinehistological_staging))) +
+  geom_bar()
+
+chisq.test(table(train$ALT_after_24_w,train$Baselinehistological_staging))
+```
+
+
+Tras diferentes pruebas, obtenemos que al aplicar un corte con valores mayores e iguales a 30, gráficamente observamos una relación que dice que los pacientes que tienen un nivel de alanina transaminasa mayor que 30 unidades por litro, tienden a tener mayor grado de hepatitis. Esta observación gráfica, se contrasta con la prueba de chi cuadrado que muestra un p-valor menor que 0.05, por lo que se puede rechazar la hipotesis nula de que las variables son independientes.
+
+
+### ARN
+
+Es una enfermedad del hígado causada por el virus de la hepatitis C (VHC), que se aloja en la sangre de las personas infectadas. El ciclo de replicación de los virus ARN implica la entrada del virus en la célula huésped, seguida de la liberación del material genético viral. 
+
+Estas variables de ARN, medirían la cantidad de ARN del virus de la hepatitis C durante diferentes etapas del tratamiento.
+
+#### ARN base
+```{r}
+summary(train$RNA_Base)
+
+# Histograma distribución
+ggplot(train, aes(x=RNA_Base)) +
+  geom_histogram(aes(y=..density..), colour="black", fill="lightblue") +
+  geom_density(alpha=.2, fill="white") +
+  labs(title="Histograma y Densidad de 'RNA_Base'", x="'RNA_Base'", y="Densidad")
+```
+
+
+#### ARN semana 4
+```{r}
+summary(train$RNA_4)
+
+# Histograma distribución
+ggplot(train, aes(x=RNA_4)) +
+  geom_histogram(aes(y=..density..), colour="black", fill="lightblue") +
+  geom_density(alpha=.2, fill="white") +
+  labs(title="Histograma y Densidad de 'RNA_4'", x="'RNA_4'", y="Densidad")
+```
+
+
+#### ARN semana 12
+```{r}
+summary(train$RNA_12)
+
+# Histograma distribución
+ggplot(train, aes(x=RNA_12)) +
+  geom_histogram(aes(y=..density..), colour="black", fill="lightblue") +
+  geom_density(alpha=.2, fill="white") +
+  labs(title="Histograma y Densidad de 'RNA_12'", x="'RNA_12'", y="Densidad")
+```
+
+
+#### ARN al final del tratamiento
+```{r}
+summary(train$RNA_EOT)
+
+# Histograma distribución
+ggplot(train, aes(x=RNA_EOT)) +
+  geom_histogram(aes(y=..density..), colour="black", fill="lightblue") +
+  geom_density(alpha=.2, fill="white") +
+  labs(title="Histograma y Densidad de 'RNA_EOT'", x="'RNA_EOT'", y="Densidad")
+```
+
+
+
+#### Factor de elongación del ARN
+```{r}
+
+summary(train$RNA_EF)
+
+# Histograma distribución
+ggplot(train, aes(x=RNA_EF)) +
+  geom_histogram(aes(y=..density..), colour="black", fill="lightblue") +
+  geom_density(alpha=.2, fill="white") +
+  labs(title="Histograma y Densidad de 'RNA_EF'", x="'RNA_EF'", y="Densidad")
+```
+
+#### Enfrentamiento con el target
+
+```{r}
+
+chisq.test(table(train$RNA_12>296366, train$Baselinehistological_staging))
+chisq.test(table(train$RNA_EF>287370, train$Baselinehistological_staging))
+
+#table(train$RNA_EOT)
+
+boxplot(train[, c("RNA_Base", 
+                  "RNA_4", 
+                  "RNA_12", 
+                  "RNA_EOT")],
+        names = c("S.0", "S.4", "S.12", "Fin tratamiento"),
+        outline = FALSE)
+
+ggplot(train, aes(x = as.factor(Baselinehistological_staging), y = RNA_EOT)) +
+  geom_boxplot() 
+
+```
+
+Ahora vamos a cruzar el ARN de cuando se finaliza el tratamiento con nuestro target
+
+```{r}
+ggplot(train, aes(x = RNA_EOT, colour = as.factor(Baselinehistological_staging))) +
+  geom_density(lwd=2, linetype=1)
+
+```
+
+
+
+```{r}
+
+ggplot(data = train, aes(x = RNA_EOT>5, fill = as.factor(Baselinehistological_staging))) +
+  geom_bar()
+
+chisq.test(table(train$RNA_EOT>5, train$Baselinehistological_staging))
+```
+
+
+Tras diferentes pruebas, obtenemos que al aplicar un corte con valores mayores e iguales a 287660 (la media), graficamente observamos una relación que dice que los pacientes que tienen un nivel de ARN mayor que 404222, tienden a tener mayor grado de hepatitis. Esta observación gráfica, se contrasta con la prueba de chi cuadrado que muestra un p-valor mayor que 0.05, por lo que no se puede rechazar la hipotesis nula de que las variables son independientes.
+
+
+
+# Análisis de Componentes Principales (PCA)
+El Análisis de Componentes Principales (PCA, en inglés, Principal Component Analysis) es una técnica de reducción de la dimensionalidad cuyo principal objetivo es simplificar la estructura de datos, preservando al mismo tiempo la mayor cantidad posible de información relevante. 
+Para llevar a cabo el análisis debemos hacer lo siguiente: calcular de la matriz de covarianza, obtener los componentes principales, seleccionar los componentes principales y transformar los datos.
+
+## Correlación entre las variables
+
+El primer paso en PCA implica calcular la matriz de covarianza de las variables originales. A continuación, vemos nuestra matriz de covarianza muestra cómo todas las variables del conjunto de datos se relacionan entre sí.
+
+```{r}
+
+# Identificar las variables que no son binarias
+variables_no_binarias <- sapply(train, function(x) length(unique(x)) > 2)
+
+# Seleccionar solo las variables que no son binarias
+datos_no_binarios <- train[, variables_no_binarias]
+
+# Calcular la correlación entre variables no binarias
+correlacion <- cor(datos_no_binarios)
+
+# Convertir la matriz en un marco de datos
+cor_df <- as.data.frame(as.table(correlacion))
+colnames(cor_df) <- c("Var1", "Var2", "value")
+
+# Crear el heatmap con ggplot2
+ggplot(cor_df, aes(Var1, Var2, fill = value)) +
+  geom_tile(color = "white") +
+  scale_fill_gradient2(low = "white", high = "red", mid = "lightblue", midpoint = 0) +
+  theme_minimal() +
+  labs(title = "Matriz de Correlación - Todas las Variables") +
+  theme(axis.text.x = element_text(angle = 90, hjust = 1))
+
+```
+
+
+
+Observando la matriz ya podemos intuir que con nuestros datos el PCA no nos va a marcar una diferencia notable.
+
+## PCA
+
+```{r}
+PCA_df= train %>% 
+  mutate( Age=Age,
+          BMI=BMI,
+          WBC=WBC,
+          RBC=RBC,
+          HGB=HGB,
+          Plat=Plat,
+          AST_1 = AST_1,
+          ALT_1=ALT_1, 
+          ALT4=ALT4,
+          ALT_12=ALT_12,
+          ALT_24=ALT_24,
+          ALT_36=ALT_36,
+          ALT_48 = ALT_48,
+          RNA_Base=RNA_Base,
+          RNA_4=RNA_4,
+          RNA_12=RNA_12,
+          RNA_EOT=RNA_EOT,
+          RNA_EF = RNA_EF) %>%
+  select(Age,BMI,WBC,RBC,HGB,Plat,AST_1,ALT_1,ALT4,ALT_12,ALT_24,ALT_36,ALT_48,RNA_Base,RNA_4,RNA_12,RNA_EOT,RNA_EF)
+
+# escalado 
+prcomp(PCA_df, scale=T)
+summary(prcomp(PCA_df, scale=T))
+biplot(prcomp(PCA_df, scale=T))
+```
+
+
+Al hacer PCA, se puede observar lo que se había supuesto en con la matriz de correlación, por lo que no podemos reducir nuestro número de variables.
+
+# Aprendizaje no supervisado
+
+Nuestro objetivo es dadas N observaciones (registros) de n atributos, queremos asignarlas a K grupos de forma que:
+
++Cada elemento esté asignado a un único grupo.
+
++Todo elemento esté asignado a algún grupo.
+
++Cada grupo sea internamente homogéneo.
+
++Los grupos sean distintos (separados) entre sí.
+
+## Cluster no jerárquico
+
+### K-means y clusters
+Lo primero que tenemos que hacer es buscar cual es el número de k-medias deberemos usar. Por ello nosotros usamos el método de la silueta para ver cual nos conviene usar.
+
+```{r}
+
+#Fijamos una semilla
+set.seed(123)
+
+head(train)
+df <- train
+
+# eliminamos valores faltantes
+df <- na.omit(df)
+
+# escalado de todas las variables
+df_scale<- scale(df)
+head(df)
+
+k2 <- kmeans(df_scale, centers = 2, nstart = 25)
+str(k2)
+
+
+
+fviz_nbclust(df_scale, kmeans, method = "silhouette")
+
+```
+
+Hemos podido comprobar como según nuestros datos lo mejor es dividirlo en dos grupos. Por ello ahora los dividimos en dos clusters de la siguiente manera.
+
+```{r}
+sil <- silhouette(k2$cluster, dist(df))
+fviz_silhouette(sil)
+```
+
+
+También podemos ver nuestros resultados utilizando fviz_cluster. Esto proporciona una buena  visualización de los clusters. Si hay más de dos dimensiones (variables) fviz_cluster realizará un análisis de componentes principales.
+
+```{r}
+fviz_cluster(k2, data = df_scale)
+
+```
+
+
+Observamos claramente un valor atípico en el cluster 2.
+
+
+```{r}
+df[327,]
+hist(train$RNA_12)
+boxplot(train$RNA_12)
+```
+
+Podemos observar que lo que provoca que haya un valor atípico es que hay un paciente el cual tiene un ARN extremadamente alto a comparación del resto.
+
+
+**MODIFICADO**
+
+Aun así, decidimos que lo mejor es dividir nuestros datos en dos clusters como podemos observar en la gráfica anterior. Es obvio al ver el gráfico que, aunque hayamos conseguido diferenciar dos clusters, se ve claramente cómo en la intersección de ambos hay una aglomeración de observaciones y que el hecho de que hayamos podido diferenciar más “claramente” dos clusters es gracias al valor atípico.
+
+
+## Cluster jerárquico
+Para agrupar los datos usamos el cluster jerárquico y aplicaremos los métodos aglomerativos y de división. 
+
+### Divisiones
+```{r}
+# Clustering jerárquico usando enlace completo
+hc2 <- agnes(df_scale, method = "complete" )
+
+hc2$ac
+
+# Matriz de disimilaridades
+d <- dist(df_scale, method = "euclidean")
+
+# Clustering jerárquico usando enlace completo
+hc1 <- hclust(d, method = "complete" )
+
+# Dendrograma
+plot(hc1, cex = 0.6, hang = -1)
+```
+
+
+Al tener tantas variables no podemos observar bien el resultado.
+
+
+### Aglomerativos
+```{r}
+
+# Método de Ward
+hc5 <- hclust(d, method = "ward.D2" )
+
+# Cortamos en 4 clusters
+sub_grp <- cutree(hc5, k = 2)
+
+# Visualizamos el corte en el dendrograma
+plot(hc5, cex = 0.6)
+rect.hclust(hc5, k = 2, border = 2:5)
+
+
+```
+
+
+Al tener tantas variables no podemos observar bien el resultado.
+
+
+
+# Aprendizaje supervisado
+
+## Modelos lineales
+
+## K-NN 
+```{r}
+
+  
+trainControl <- trainControl(method="repeatedcv", number=10, repeats=3)
+metric <- "Accuracy"
+
+set.seed(128)
+fit.knn <- train(as.factor(Baselinehistological_staging)~., data=train, method="knn",
+                 metric=metric ,trControl=trainControl)
+knn.k1 <- fit.knn$bestTune 
+print(fit.knn)
+
+plot(fit.knn)
+
+set.seed(128)
+
+# train
+prediction <- predict(fit.knn, newdata=train)
+clase.pred.rf <- ifelse(as.numeric(as.character(prediction)) > 0.5, "1", "0")
+
+cf <- confusionMatrix(as.factor(clase.pred.rf), as.factor(train$Baselinehistological_staging), positive="1", mode = "everything")
+print(cf)
+
+# test
+prediction <- predict(fit.knn, newdata=test)
+clase.pred.rf <- ifelse(as.numeric(as.character(prediction)) > 0.5, "1", "0")
+
+# Corregir el cálculo de la matriz de confusión
+cf <- confusionMatrix(as.factor(clase.pred.rf), as.factor(test$Baselinehistological_staging), positive="1", mode = "everything")
+
+print(cf)
+  
+  
+```
+
+
+Según los resultados del modelo, podemos sacar las siguientes conclusiones:
+
++**Precisión del modelo (Accuracy)**: La precisión del modelo es del **51.73%**. Esto significa que el modelo hizo predicciones correctas (tanto positivas como negativas) en aproximadamente el 51.73% de los casos.
+
++**Sensibilidad (Sensitivity)**: La sensibilidad del modelo es del **67.03%**. Esto significa que el modelo pudo identificar correctamente el 67.03% de los casos positivos.
+
++**Especificidad (Specificity)**: La especificidad del modelo es del **34.16%**. Esto significa que el modelo pudo identificar correctamente el 34.16% de los casos negativos.
+
++**Valor predictivo positivo (Pos Pred Value)**: El valor predictivo positivo del modelo es del **53.91%**. Esto significa que, de todas las instancias que el modelo predijo como positivas, el 53.91% realmente eran positivas.
+
++**Valor predictivo negativo (Neg Pred Value)**: El valor predictivo negativo del modelo es del **47.41%**. Esto significa que, de todas las instancias que el modelo predijo como negativas, el 47.41% realmente eran negativas.
+
+En nuestro caso como nos interesa en especial cuando el modelo predice 1, es decir, cuando los paciente entran a un nivel de hepatitis serio, nos fijamos en el F1.
+
++**Puntuación F1 (F1 Score)**: La puntuación F1 del modelo es del **59.76%**. La puntuación F1 es una medida de precisión que considera tanto la precisión como la sensibilidad. Su valor varía entre 0 (peor) y 1 (mejor). Una puntuación F1 del 59.76% indica que el modelo tiene un equilibrio razonable entre precisión y sensibilidad.
+
+
+
+## Grid search (búsqueda en cuadrícula)
+
+La “grid search” (búsqueda en cuadrícula) es una técnica comúnmente utilizada en ML para encontrar los mejores hiperparámetros para un modelo. Los hiperparámetros son configuraciones que no se aprenden del conjunto de datos, sino que se establecen antes de entrenar el modelo 
+El objetivo es encontrar la combinación de hiperparámetros que produce el mejor rendimiento del modelo según una métrica específica, como precisión, exactitud, etc.
+
+
+
+```{r}
+
+set.seed(1271)
+
+grid <- expand.grid(.k=seq(1,30,by=2))
+
+fit.knn <- train(as.factor(Baselinehistological_staging)~., data=train, method="knn",
+                 metric=metric, tuneGrid=grid, trControl=trainControl)
+knn.k2 <- fit.knn$bestTune 
+print(fit.knn)
+
+plot(fit.knn)
+
+    
+
+```
+
+
+
+
+Esto significa que el valor óptimo de k para el modelo, basado en estos resultados, es 7. Es decir, el modelo con k=7 tuvo el mejor rendimiento según la métrica de exactitud.
+El Grid Search entrena el modelo para cada combinación posible de estos hiperparámetros y selecciona la combinación que produce el mejor rendimiento del modelo, según la métrica de evaluación definida.
+
+```{r}
+
+#train
+prediction.knn <- predict(fit.knn,newdata=train,type="prob")[,2]
+
+clase.pred.knn=ifelse(prediction.knn>0.5,"1","0")
+
+cf <- confusionMatrix(as.factor(clase.pred.knn), as.factor(train$Baselinehistological_staging),positive="1", mode = "everything")
+
+print(cf)
+
+# test
+prediction.knn <- predict(fit.knn,newdata=test,type="prob")[,2]
+
+clase.pred.knn=ifelse(prediction.knn>0.5,"1","0")
+
+cf <- confusionMatrix(as.factor(clase.pred.knn), as.factor(test$Baselinehistological_staging),positive="1", mode = "everything")
+
+print(cf)
+
+```
+
+Según los resultados del modelo, podemos sacar las siguientes conclusiones:
+
++**Precisión del modelo (Accuracy)**: La precisión del modelo es del **52.89%**. Esto significa que el modelo hizo predicciones correctas (tanto positivas como negativas) en aproximadamente el 52.89% de los casos.
+
++**Sensibilidad (Sensitivity)**: La sensibilidad del modelo es del **67.04%**. Esto significa que el modelo pudo identificar correctamente el 67.04% de los casos positivos.
+
++**Especificidad (Specificity)**: La especificidad del modelo es del **36.65%**. Esto significa que el modelo pudo identificar correctamente el 36.65% de los casos negativos.
+
++**Valor predictivo positivo (Pos Pred Value)**: El valor predictivo positivo del modelo es del **54.87%**. Esto significa que, de todas las instancias que el modelo predijo como positivas, el 54.87% realmente eran positivas.
+
++**Valor predictivo negativo (Neg Pred Value)**: El valor predictivo negativo del modelo es del **49.17%**. Esto significa que, de todas las instancias que el modelo predijo como negativas, el 49.17% realmente eran negativas.
+
+En nuestro caso como nos interesa en especial cuando el modelo predice 1, es decir, cuando los paciente entran a un nivel de hepatitis serio, nos fijamos en el F1.
+
++**Puntuación F1 (F1 Score)**: La puntuación F1 del modelo es del **60.34%**. La puntuación F1 es una medida de precisión que considera tanto la precisión como la sensibilidad. Su valor varía entre 0 (peor) y 1 (mejor). Una puntuación F1 del 60.34% indica que el modelo tiene un equilibrio razonable entre precisión y sensibilidad.
+
+
+
+## Árboles de decisión
+
+
+```{r}
+
+set.seed(128)
+control <- rpart.control(minsplit = 4,
+                         minbucket = round(5 / 3),
+                         maxdepth = 4,
+                         cp = 0.00001)
+fit.dt <- rpart(Baselinehistological_staging~., data = train, method = 'class', control=control)
+rpart.plot(fit.dt, extra = 106)
+
+prediction.dt <- predict(fit.dt, train, type = 'class')
+cf <- confusionMatrix(prediction.dt, as.factor(train$Baselinehistological_staging),positive="1", mode = "everything")
+print(cf)
+
+
+prediction.dt <- predict(fit.dt, test, type = 'class')
+cf <- confusionMatrix(prediction.dt, as.factor(test$Baselinehistological_staging),positive="1", mode = "everything")
+print(cf)
+
+```
+
+
+
+
+Según esto podemos sacar estas conclusiones:
+
++**Precisión del modelo (Accuracy)**: La precisión en el conjunto de entrenamiento es del **66.91%**, mientras que en el conjunto de prueba es del **52.02 %**.
+
++**Sensibilidad (Sensitivity)**: La sensibilidad del modelo en el conjunto de entrenamiento es del **80.81%**, mientras que en el conjunto de prueba es del **66.49%**.
+
++**Especificidad (Specificity)**: La especificidad del modelo en el conjunto de entrenamiento es del **50.93%**, mientras que en el conjunto de prueba es del **35.40%**. Esto significa que el modelo es capaz de identificar correctamente una mayor proporción de los casos negativos en el conjunto de prueba en comparación con el conjunto de entrenamiento.
+
++**Valor predictivo positivo (Pos Pred Value)**: El valor predictivo positivo de tu modelo en el conjunto de entrenamiento es del **65.43%**, mientras que en el conjunto de prueba es del **54.19%**. Esto significa que de todas las instancias que el modelo predice como positivas, una mayor proporción de ellas son realmente positivas en el conjunto de entrenamiento en comparación con el conjunto de prueba.
+
++**Valor predictivo negativo (Neg Pred Value)**: El valor predictivo negativo del modelo en el conjunto de entrenamiento es del **69.79%**, mientras que en el conjunto de prueba es del **47.90%**. Esto significa que de todas las instancias que el modelo predice como negativas, una mayor proporción de ellas son realmente negativas en el conjunto de entrenamiento en comparación con el conjunto de prueba.
+
++**Puntuación F1 (F1 Score)**: La puntuación F1 del modelo es del **72.31%** en el train mientras que en el test es del **59.71%**.
+
+
+## Métodos de ensamblado
+
+### Bagging
+Vamos a utilizar la técnica de ensamblado **Random Forest** que utiliza un conjunto de DTs para mejorar la precisión de las predicciones. En lugar de confiar en un solo árbol, construimos un bosque compuesto por numerosos árboles individuales.
+
+```{r}
+rf <- randomForest(as.factor(Baselinehistological_staging)~., data=train, importance=TRUE,proximity=TRUE) 
+print(rf)
+
+plot(rf)
+
+# sobre la partición de train
+prediction.rf <- predict(rf, train,type="prob")[,2]
+clase.pred.rf=ifelse(prediction.rf>0.5,"1","0")
+unique(clase.pred.rf)
+
+cf <- confusionMatrix(as.factor(clase.pred.rf), as.factor(train$Baselinehistological_staging),positive="1", mode = "everything")
+
+print(cf)
+
+# sobre la partición de test
+
+prediction.rf <- predict(rf, test,type="prob")[,2]
+clase.pred.rf=ifelse(prediction.rf>0.5,"1","0")
+unique(clase.pred.rf)
+
+cf <- confusionMatrix(as.factor(clase.pred.rf), as.factor(test$Baselinehistological_staging),positive="1", mode = "everything")
+
+print(cf)
+
+
+varImp(rf)
+varImpPlot(rf)
+ 
+
+```
+Según esto podemos sacar estas conclusiones:
+
++**Precisión del modelo (Accuracy)**: La precisión del modelo es del **51.16%**. Esto significa que el modelo hizo predicciones correctas (tanto positivas como negativas) en aproximadamente el 51.16% de los casos.
+
++**Sensibilidad (Sensitivity)**: La sensibilidad del modelo es del **67.03 %**. Esto significa que el modelo pudo identificar correctamente el 67.03% de los casos positivos.
+
++**Especificidad (Specificity)**: La especificidad del modelo es del **32.92%**. Esto significa que el modelo pudo identificar correctamente el 32.92% de los casos negativos.
+
++**Valor predictivo positivo (Pos Pred Value)**: El valor predictivo positivo del modelo es del **54.50%**. Esto significa que, de todas las instancias que el modelo predijo como positivas, el 54.50% realmente eran positivas.
+
++**Valor predictivo negativo (Neg Pred Value)**: El valor predictivo negativo del modelo es del **53.45%**. Esto significa que, de todas las instancias que el modelo predijo como negativas, el 53.45% realmente eran negativas.
+
+
+En nuestro caso como nos interesa en especial cuando el modelo predice 1, es decir, cuando los paciente entran a un nivel de hepatitis serio, nos fijamos en el F1.
+
++**Puntuación F1 (F1 Score)**: La puntuación F1 del modelo es del **59.47%**.Una puntuación F1 del 59.47% indica que el modelo tiene un equilibrio razonable entre precisión y sensibilidad.
+
++**Sobreajuste**: Nótese el sobreajuste que tiene este modelo, en el train es capaz de predecir el 100% de las ocasiones. Sin embargo, en el test este valor cae drásticamente al 51%
+
+
+### RANDOM FOREST HIPERPARÁMETROS (**MODIFICADO**)
+```{r}
+# Definir los hiperparámetros deseados
+ntree <- 1
+max_depth <- 4
+mtry <- sqrt(ncol(train) - 1) 
+
+# Ajustar el modelo con los hiperparámetros especificados
+rf_hyper <- randomForest(as.factor(Baselinehistological_staging) ~ .,
+                         data = train,
+                         ntree = ntree,
+                         max_depth = max_depth,
+                         mtry = mtry,
+                         importance = TRUE,
+                         proximity = TRUE)
+
+# Imprimir el modelo
+print(rf_hyper)
+plot(rf_hyper)
+
+# Realizar predicciones sobre la partición de train
+prediction.rf_train <- predict(rf_hyper, train, type = "prob")[, 2]
+clase.pred.rf_train <- ifelse(prediction.rf_train > 0.5, "1", "0")
+
+# Evaluar el desempeño sobre la partición de train
+cf_train <- confusionMatrix(as.factor(clase.pred.rf_train), 
+                            as.factor(train$Baselinehistological_staging),
+                            positive = "1", mode = "everything")
+print(cf_train)
+
+# Realizar predicciones sobre la partición de test
+prediction.rf_test <- predict(rf_hyper, test, type = "prob")[, 2]
+clase.pred.rf_test <- ifelse(prediction.rf_test > 0.5, "1", "0")
+
+# Evaluar el desempeño sobre la partición de test
+cf_test <- confusionMatrix(as.factor(clase.pred.rf_test), 
+                           as.factor(test$Baselinehistological_staging),
+                           positive = "1", mode = "everything")
+print(cf_test)
+
+# Obtener la importancia de las variables
+varImp_rf <- varImp(rf_hyper)
+print(varImp_rf)
+
+# Graficar la importancia de las variables
+varImpPlot(rf_hyper)
+```
+
+
+Tratamos de ajustar algunos hiperparámetros como son: el número de árboles que se van a comparar, la profundidad máxima de los mismo y el número de variables que va a usar cada uno. Sin embargo, como se puede apreciar no conseguimos reducir un poco la predicción en el train, pero empeora también la del test.
+Luego entonces no sacamos ninguna conclusión útil de este nuevo ajuste más allá de la que ya teniamos, confirmando que tenemos mucho sobreajuste.
+Si queremos reducir considerablemente el sobreajuste, debemos de ponerle como se ve en este caso, que únicamente haga 1 árbol.
+
+
+### Boosting 
+XGBoost, que significa “Extreme Gradient Boosting”
+
+
+
+```{r}
+#convertimos los datos a numéricos
+df.train <- map_df(train, function(columna) {
+  columna %>% 
+    as.factor() %>% 
+    as.numeric %>% 
+    { . - 1 }
+})
+
+datos <- list()
+datos$train <- df.train
+
+df.test <- map_df(test, function(columna) {
+  columna %>% 
+    as.factor() %>% 
+    as.numeric %>% 
+    { . - 1 }
+})
+
+datos$test <- df.test
+
+
+# Convertimos los datos al formato Dmatrix
+datos$train_mat  <- 
+  datos$train %>% 
+  select(-Baselinehistological_staging) %>% 
+  as.matrix() %>% 
+  xgb.DMatrix(data = ., label = datos$train$Baselinehistological_staging)
+datos$test_mat  <- 
+  datos$test %>% 
+  select(-Baselinehistological_staging) %>% 
+  as.matrix() %>% 
+  xgb.DMatrix(data = ., label = datos$test$Baselinehistological_staging)
+
+# Entrenamiento del modelo
+datos$modelo_01 <- xgboost(data = datos$train_mat,  
+                           objective = "binary:logistic", #clasificación binaria
+                           nround = 10, # número máximo de iteraciones boosting 
+                           max_depth=2, # número de nodos de bifurcación de los árboles de de decisión usados en el entrenamiento
+                           eta =0.3, # La tasa de aprendizaje del modelo
+                           nthread =2) #  El número de hilos computacionales que serán usados en el proceso de entrenamiento. 
+
+
+
+datos$modelo_01
+
+
+
+# Visualización del conjunto de árboles como una única unidad 
+xgb.plot.multi.trees(model = datos$modelo_01)
+
+
+
+# importancia sobre cada característica
+importance_matrix <- xgb.importance(model = datos$modelo_01)
+
+xgb.plot.importance(importance_matrix)
+
+datos$predict_01 <- predict(datos$modelo_01, datos$train_mat)
+cbind(datos$predict_01 > 0.5, datos$train$Baselinehistological_staging) %>% 
+  data.frame() %>% 
+  table() %>% 
+  confusionMatrix(positive="1", mode="everything")
+
+# Predicciones en la muestra de prueba
+datos$predict_01 <- predict(datos$modelo_01, datos$test_mat)
+cbind(datos$predict_01 > 0.5, datos$test$Baselinehistological_staging) %>% 
+  data.frame() %>% 
+  table() %>% 
+  confusionMatrix(positive="1", mode="everything")
+
+
+
+
+```
+
+Según esto podemos sacar estas conclusiones:
+
++**Precisión del modelo (Accuracy)**: La precisión del modelo es del **48.84%**. Esto significa que el modelo hizo predicciones correctas (tanto positivas como negativas) en aproximadamente el 48.84% de los casos.
+
++**Sensibilidad (Sensitivity)**: La sensibilidad del modelo es del **63.78 %**. Esto significa que el modelo pudo identificar correctamente el 63.78% de los casos positivos.
+
++**Especificidad (Specificity)**: La especificidad del modelo es del **31.68%**. Esto significa que el modelo pudo identificar correctamente el 31.68% de los casos negativos.
+
++**Valor predictivo positivo (Pos Pred Value)**: El valor predictivo positivo del modelo es del **51.75%**. Esto significa que, de todas las instancias que el modelo predijo como positivas, el 51.75% realmente eran positivas.
+
++**Valor predictivo negativo (Neg Pred Value)**: El valor predictivo negativo del modelo es del **43.22%**. Esto significa que, de todas las instancias que el modelo predijo como negativas, el 43.22% realmente eran negativas.
+
+
+En nuestro caso como nos interesa en especial cuando el modelo predice 1, es decir, cuando los paciente entran a un nivel de hepatitis serio, nos fijamos en el F1.
+
++**Puntuación F1 (F1 Score)**: La puntuación F1 del modelo es del **57.14%**.Una puntuación F1 del 57.14% indica que el modelo tiene un equilibrio razonable entre precisión y sensibilidad.
+
+
+## Naive Bayes
+El clasificador ingenuo de Bayes (en inglés “Naive Bayes”)
+
+```{r}
+
+model <- naive_bayes(as.factor(Baselinehistological_staging) ~ ., data = train, usekernel = T) 
+#train
+probabilities <- predict(model, train[,-9],type="prob")[,2]
+classes <- as.numeric(probabilities>0.5)
+confusionMatrix(table(classes, train$Baselinehistological_staging),positive="1", mode = "everything")
+
+#test
+probabilities <- predict(model, test[,-9],type="prob")[,2]
+classes <- as.numeric(probabilities>0.5)
+confusionMatrix(table(classes, test$Baselinehistological_staging),positive="1", mode = "everything")
+```
+
+Según esto podemos sacar estas conclusiones:
+
+
++**Precisión del modelo (Accuracy)**: La precisión del modelo es del **50.87%**. Esto significa que el modelo hizo predicciones correctas (tanto positivas como negativas) en aproximadamente el 50.87% de los casos.
+
++**Sensibilidad (Sensitivity)**: La sensibilidad del modelo es del **78.92%**. Esto significa que el modelo pudo identificar correctamente el 78.92% de los casos positivos.
+
++**Especificidad (Specificity)**: La especificidad del modelo es del **18.63%**. Esto significa que el modelo pudo identificar correctamente el 18.63% de los casos negativos.
+
++**Valor predictivo positivo (Pos Pred Value)**: El valor predictivo positivo del modelo es del **52.71%**. Esto significa que, de todas las instancias que el modelo predijo como positivas, el 52.71% realmente eran positivas.
+
++**Valor predictivo negativo (Neg Pred Value)**: El valor predictivo negativo del modelo es del **43.48%**. Esto significa que, de todas las instancias que el modelo predijo como negativas, el 43.48% realmente eran negativas.
+
+En nuestro caso, como nos interesa en especial cuando el modelo predice 1, es decir, cuando los pacientes entran a un nivel de hepatitis serio, nos fijamos en el F1.
+
++**Puntuación F1 (F1 Score)**: La puntuación F1 del modelo es del **63.20%**. Una puntuación F1 del 63.20% indica que el modelo tiene un equilibrio razonable entre precisión y sensibilidad.
+
+
+## Comparación de modelos
+Para comparar modelos antes que graficar, vamos a fijarnos en el F1 score.
+
+El F1 score es una métrica que combina la precisión y la exhaustividad (recall) en un solo valor. Se calcula como la media armónica de la precisión y la exhaustividad. La precisión mide cuántas de las predicciones “positivas” realizadas por el modelo fueron correctas, mientras que la exhaustividad mide cuántas de las muestras de clase positiva presentes en el conjunto de datos fueron identificadas correctamente por el modelo1. En el contexto de nuestro problema, donde se está clasificando a los pacientes de hepatitis en dos categorías (0 = nivel más sano; 1 = nivel más crítico), el F1 score es especialmente relevante por varias razones:
+
++**Equilibrio entre precisión y exhaustividad**: Queremos asegurarnos de que estamos identificando correctamente a los pacientes críticos (alta exhaustividad), pero también queremos estar seguros de que cuando identificamos a un paciente como crítico, realmente lo es (alta precisión). El F1 score captura ambos aspectos en una sola métrica
++**Manejo de conjuntos de datos desequilibrados**: El F1 score, al tener en cuenta tanto la precisión como la exhaustividad, proporciona una medida más equilibrada del rendimiento del modelo en estos casos.
+
+
+**MODIFICADO**
+
+A continuación comparamos todos los modelos con la curva ROC para ilustrar la capacidad predictiva de nuestros modelos:
+```{r}
+
+
+# Ajustar los márgenes
+par(mai=c(1,1,1.5,2), pty = "s") # 
+
+roc(test$Baselinehistological_staging, probabilities,plot=TRUE, legacy.axes = TRUE,
+    percent = TRUE, xlab = "Porcentaje Falsos positivos",
+    ylab = "Porcentaje verdaderos postivios", col = "#377eb8", lwd = 2,
+    print.auc = TRUE,print.auc.cex=0.7,legend=TRUE,print.auc.y = 10 , brier.in.legend =TRUE)
+
+roc(test$Baselinehistological_staging, as.integer(prediction.dt), percent=TRUE, col="goldenrod", lwd=2,
+    print.auc=TRUE, print.auc.cex=0.7, add=TRUE, print.auc.y=15, plot=TRUE, legend=TRUE)
+
+roc(test$Baselinehistological_staging, datos$predict_01, percent=TRUE, col="#4daf4a",lwd= 2,
+         print.auc =TRUE, add=TRUE,print.auc.y = 35,print.auc.cex=0.7,plot=TRUE,legend=TRUE)
+
+roc(test$Baselinehistological_staging, prediction.knn, percent=TRUE, col="#977eb8",lwd= 2,
+         print.auc =TRUE, add=TRUE,print.auc.y = 20,print.auc.cex=0.7, plot=TRUE,legend=TRUE)
+
+roc(test$Baselinehistological_staging,prediction.rf, percent=TRUE, col="salmon",lwd= 2,
+         print.auc =TRUE, add=TRUE,print.auc.y = 25, print.auc.cex=0.7,plot=TRUE,legend=TRUE)
+
+roc(test$Baselinehistological_staging,classes, percent=TRUE, col="grey",lwd= 2,
+         print.auc =TRUE, add=TRUE,print.auc.y = 30, print.auc.cex=0.7, plot=TRUE,legend=TRUE)
+
+legend("topleft", legend=c("XGBOOST", "BOOSTING", "DT", "RF", "KNN", "Naive Bayes"),
+       col=c("#377eb8", "#4daf4a", "goldenrod", "salmon", "#977eb8", "grey"),
+       lwd=1, cex=0.4, bg="transparent", horiz=FALSE)
+
+```
+
+
+
+Cabe destacar que hemos podido observar que hay un pequeño sobreajuste en algunos modelos ya que en algunos modelos el test y el train varían.
+
+# Otra perspectiva del proyecto
+
+Debido a que una vez realizado el proyecto hemos visto que por la naturaleza de nuestros datos no se obtienen los mejores resultado, hemos pensado que binarizando y categorizando todas las variables podríamos mejorar los modelos.
+
+Además se puede apreciar en los modelos un cierto sobre ajuste en alguno de ellos, es por esto que aplicaremos una categorización a las variables con el objetivo de simplificar los modelos y así tratar de reducir este fenómeno.
+
+## Binarización de las variables y partición
+
+Primero creamos un nuevo csv de datos en las que tendremos todas nuestras variables cambiadas.
+
+```{r}
+
+datosHepatitis_binarios <- read.csv("datos/datosHepatitis.csv")
+
+target_binario <- ifelse(datosHepatitis_binarios$Baselinehistological_staging %in% c(1,2), 0, 1)  
+datosHepatitis_binarios$Baselinehistological_staging = target_binario 
+
+
+# Números para cada intervalo
+datosHepatitis_binarios <- within(datosHepatitis_binarios, {   
+  Age.cat <- NA # need to initialize variable
+  Age.cat[Age <= 32] <- "0"
+  Age.cat[Age > 32 & Age <= 37] <- "1"
+  Age.cat[Age > 37 & Age <= 42] <- "2"
+  Age.cat[Age > 42 & Age <= 47] <- "3"
+  Age.cat[Age > 47 & Age <= 52]  <- "4"
+  Age.cat[Age > 52 & Age <= 57]  <- "5"
+  Age.cat[Age > 52 & Age <= 62]  <- "6"
+} )
+
+datosHepatitis_binarios$Age<- factor(datosHepatitis_binarios$Age.cat, levels = c("0", "1", "2","3", "4", "5","6"))
+
+summary(datosHepatitis_binarios)
+# Mostrar los primeros valores para verificar la categorización
+head(datosHepatitis_binarios$Age)
+
+# Números para cada intervalo
+datosHepatitis_binarios <- within(datosHepatitis_binarios, {   
+  BMI.cat <- NA # need to initialize variable
+  BMI.cat[BMI < 18.5] <- "0"
+  BMI.cat[BMI >= 18.5 & BMI < 25] <- "1"
+  BMI.cat[BMI >= 25 & BMI <= 30] <- "2"
+  BMI.cat[BMI >= 30 & BMI <= 35] <- "3"
+  BMI.cat[BMI >= 35 & BMI <= 40]  <- "4"
+} )
+
+datosHepatitis_binarios$BMI<- factor(datosHepatitis_binarios$BMI.cat, levels = c("0", "1", "2","3", "4"))
+# Mostrar los primeros valores para verificar la categorización
+head(datosHepatitis_binarios$BMI)
+
+
+# Binarizar los datos según los intervalos dados
+datosHepatitis_binarios <- within(datosHepatitis_binarios, {
+  WBC.cat <- NA # necesitamos inicializar la variable
+  WBC.cat[WBC < 4000] <- "0"
+  WBC.cat[WBC >= 4000 & WBC < 11000] <- "1"
+  WBC.cat[WBC >= 11000] <- "2"
+})
+
+datosHepatitis_binarios$WBC <- factor(datosHepatitis_binarios$WBC.cat, levels = c("0", "1", "2"))
+
+
+
+# Binarizar los datos según los intervalos dados
+datosHepatitis_binarios <- within(datosHepatitis_binarios, {
+  RBC.cat <- NA # necesitamos inicializar la variable
+  RBC.cat[RBC < 3000000] <- "0"
+  RBC.cat[RBC >= 3000000 & RBC < 5000000] <- "1"
+  RBC.cat[RBC >= 5000000] <- "2"
+})
+
+datosHepatitis_binarios$RBC <- factor(datosHepatitis_binarios$RBC.cat, levels = c("0", "1", "2"))
+
+
+
+# Binarizar los datos según los intervalos dados
+datosHepatitis_binarios <- within(datosHepatitis_binarios, {
+  AST_1.cat <- NA # necesitamos inicializar la variable
+  AST_1.cat[AST_1 < 20] <- "0"
+  AST_1.cat[AST_1 >= 20 & AST_1 < 40] <- "1"
+  AST_1.cat[AST_1 >= 40] <- "2"
+})
+
+datosHepatitis_binarios$AST_1 <- factor(datosHepatitis_binarios$AST_1.cat, levels = c("0", "1", "2"))
+
+
+# Binarizar los datos según los intervalos dados
+datosHepatitis_binarios <- within(datosHepatitis_binarios, {
+  ALT_1.cat <- NA # necesitamos inicializar la variable
+  ALT_1.cat[ALT_1 < 20] <- "0"
+  ALT_1.cat[ALT_1 >= 20 & ALT_1 < 40] <- "1"
+  ALT_1.cat[ALT_1 >= 40] <- "2"
+})
+
+datosHepatitis_binarios$ALT_1 <- factor(datosHepatitis_binarios$ALT_1.cat, levels = c("0", "1", "2"))
+
+
+datosHepatitis_binarios <- within(datosHepatitis_binarios, {
+  ALT4.cat <- NA
+  ALT4.cat[ALT4 < 20] <- "0"
+  ALT4.cat[ALT4 >= 20 & ALT4 < 40] <- "1"
+  ALT4.cat[ALT4 >= 40] <- "2"
+})
+
+# Convert ALT4.cat to factor
+datosHepatitis_binarios$ALT4 <- factor(datosHepatitis_binarios$ALT4.cat, levels = c("0", "1", "2"))
+
+
+
+datosHepatitis_binarios <- within(datosHepatitis_binarios, {
+  ALT_12.cat <- NA # necesitamos inicializar la variable
+  ALT_12.cat[ALT_12 < 20] <- "0"
+  ALT_12.cat[ALT_12 >= 20 & ALT_12 < 40] <- "1"
+  ALT_12.cat[ALT_12 >= 40] <- "2"
+})
+
+datosHepatitis_binarios$ALT_12 <- factor(datosHepatitis_binarios$ALT_12.cat, levels = c("0", "1", "2"))
+
+
+
+datosHepatitis_binarios <- within(datosHepatitis_binarios, {
+  ALT_24.cat <- NA # necesitamos inicializar la variable
+  ALT_24.cat[ALT_24 < 20] <- "0"
+  ALT_24.cat[ALT_24 >= 20 & ALT_24 < 40] <- "1"
+  ALT_24.cat[ALT_24 >= 40] <- "2"
+})
+
+
+
+datosHepatitis_binarios$ALT_24 <- factor(datosHepatitis_binarios$ALT_24.cat, levels = c("0", "1", "2"))
+
+datosHepatitis_binarios <- within(datosHepatitis_binarios, {
+  ALT_36.cat <- NA # necesitamos inicializar la variable
+  ALT_36.cat[ALT_36 < 20] <- "0"
+  ALT_36.cat[ALT_36 >= 20 & ALT_36 < 40] <- "1"
+  ALT_36.cat[ALT_36 >= 40] <- "2"
+})
+
+datosHepatitis_binarios$ALT_36 <- factor(datosHepatitis_binarios$ALT_36.cat, levels = c("0", "1", "2"))
+
+
+
+datosHepatitis_binarios <- within(datosHepatitis_binarios, {
+  ALT_48.cat <- NA # necesitamos inicializar la variable
+  ALT_48.cat[ALT_48 < 20] <- "0"
+  ALT_48.cat[ALT_48 >= 20 & ALT_48 < 40] <- "1"
+  ALT_48.cat[ALT_48 >= 40] <- "2"
+})
+
+datosHepatitis_binarios$ALT_48 <- factor(datosHepatitis_binarios$ALT_48.cat, levels = c("0", "1", "2"))
+
+
+datosHepatitis_binarios <- within(datosHepatitis_binarios, {
+  ALT_after_24_w.cat <- NA # necesitamos inicializar la variable
+  ALT_after_24_w.cat[ALT_after_24_w < 20] <- "0"
+  ALT_after_24_w.cat[ALT_after_24_w >= 20 & ALT_after_24_w < 40] <- "1"
+  ALT_after_24_w.cat[ALT_after_24_w >= 40] <- "2"
+})
+
+datosHepatitis_binarios$ALT_after_24_w <- factor(datosHepatitis_binarios$ALT_after_24_w.cat, levels = c("0", "1", "2"))
+
+
+# Binarizar los datos según los intervalos dados
+datosHepatitis_binarios <- within(datosHepatitis_binarios, {
+  Plat.cat <- NA # necesitamos inicializar la variable
+  Plat.cat[Plat < 100000] <- "0"
+  Plat.cat[Plat >= 100000 & Plat < 255000] <- "1"
+  Plat.cat[Plat >= 255000] <- "2"
+})
+
+datosHepatitis_binarios$Plat <- factor(datosHepatitis_binarios$Plat.cat, levels = c("0", "1", "2"))
+
+
+# Categorizar la variable RNA.Base
+datosHepatitis_binarios$RNA_4<- ifelse(datosHepatitis_binarios$RNA_4 <= 5, 0, 1)
+
+
+datosHepatitis_binarios$RNA_12 <- ifelse(datosHepatitis_binarios$RNA_12 <= 5, 0, 1)
+
+
+datosHepatitis_binarios$RNA_EOT <- ifelse(datosHepatitis_binarios$RNA_EOT <= 5, 0, 1)
+
+
+
+
+datosHepatitis_binarios$RNA_Base  <- ifelse(datosHepatitis_binarios$RNA_Base  <= 5, 0, 1)
+
+
+datosHepatitis_binarios$RNA_EF  <- ifelse(datosHepatitis_binarios$RNA_EF  <= 5, 0, 1)
+
+
+# Definir los límites de los intervalos para HGB
+intervalos_HGB_hombre <- c(-Inf, 14, 17.5, Inf)
+intervalos_HGB_mujer <- c(-Inf, 12.3, 15.3, Inf)
+
+# Etiquetas para los intervalos
+etiquetas_HGB <- 1:3
+
+# Categorizar la variable HGB basada en el género
+datosHepatitis_binarios$HGB<- ifelse(datosHepatitis_binarios$Gender == 1,
+                                      cut(datosHepatitis_binarios$HGB, breaks = intervalos_HGB_hombre, labels = etiquetas_HGB, right = FALSE),
+                                      cut(datosHepatitis_binarios$HGB, breaks = intervalos_HGB_mujer, labels = etiquetas_HGB, right = FALSE))
+
+
+datosHepatitis_binarios$HGB <- factor(datosHepatitis_binarios$HGB, levels = c("0", "1", "2"))
+
+
+variables_a_eliminar <- names(datosHepatitis_binarios)[endsWith(names(datosHepatitis_binarios), ".cat")]
+
+# Eliminar las variables
+datosHepatitis_binarios <- datosHepatitis_binarios[, !names(datosHepatitis_binarios) %in% variables_a_eliminar]
+# Mostrar los primeros valores para verificar la categorización
+str(datosHepatitis_binarios)
+
+
+```
+
+
+Y ahora podemos hacer la partición:
+
+```{r}
+
+
+# Usamos el 50% de la base de datos como conjunto de entrenamiento
+# 25% para test
+# 25% para validación
+train_binario  <- datosHepatitis_binarios[indices.train, ]
+tes_binario   <- datosHepatitis_binarios[indices.test, ]
+val_binario   <- datosHepatitis_binarios[indices.val, ]
+
+
+
+```
+
+## Enfrentar con el target
+Ahora vamos a enfrentar con el target cada variable cambiada
+
+
+### Edad
+
+```{r}
+ggplot(data = train_binario, aes(x = Age, fill = as.factor(Baselinehistological_staging))) +
+  geom_bar()+
+  labs(title = "Relación Edad - target")
+```
+
+
+### IMC
+
+```{r}
+ggplot(data = train_binario, aes(x = BMI, fill = as.factor(Baselinehistological_staging))) +
+  geom_bar()+
+  labs(title = "Relación BMI - target")
+```
+
+### Células blancas de la sangre
+
+```{r}
+ggplot(data = train_binario, aes(x = WBC, fill = as.factor(Baselinehistological_staging))) +
+  geom_bar()+
+  labs(title = "Relación WBC - target")
+```
+
+
+### Células rojas de la sangre
+
+```{r}
+
+ggplot(data = train_binario, aes(x = RBC, fill = as.factor(Baselinehistological_staging))) +
+  geom_bar()+
+  labs(title = "Relación RBC - target")
+```
+
+
+### Hemoglobina
+
+```{r}
+ggplot(data = train_binario, aes(x = HGB, fill = as.factor(Baselinehistological_staging))) +
+  geom_bar()+
+  labs(title = "Relación HGB - target")
+```
+
+
+### Plaquetas
+
+```{r}
+
+ggplot(data = train_binario, aes(x = Plat, fill = as.factor(Baselinehistological_staging))) +
+  geom_bar()+
+  labs(title = "Relación Plat - target")
+```
+
+
+### Relación aspartato transaminasa
+
+```{r}
+
+ggplot(data = train_binario, aes(x = AST_1, fill = as.factor(Baselinehistological_staging))) +
+  geom_bar()+
+  labs(title = "Relación AST.1 - target")
+```
+
+
+### Relación alanina transaminasa semana 1
+
+```{r}
+
+ggplot(data = train_binario, aes(x = ALT_1, fill = as.factor(Baselinehistological_staging))) +
+  geom_bar()+
+  labs(title = "Relación ALT.1 - target")
+```
+
+
+### Relación alanina transaminasa semana 4
+
+```{r}
+
+ggplot(data = train_binario, aes(x = ALT4, fill = as.factor(Baselinehistological_staging))) +
+  geom_bar()+
+  labs(title = "Relación ALT4 - target")
+
+```
+
+
+### Relación alanina transaminasa semana 12
+
+```{r}
+ggplot(data = train_binario, aes(x = ALT_12, fill = as.factor(Baselinehistological_staging)))+
+  geom_bar()+
+  labs(title = "Relación ALT.12 - target")
+```
+
+
+### Relación alanina transaminasa semana 24
+
+```{r}
+
+ggplot(data = train_binario, aes(x = ALT_24, fill = as.factor(Baselinehistological_staging))) +
+  geom_bar()+
+  labs(title = "Relación ALT.24 - target") 
+```
+
+
+### Relación alanina transaminasa semana 36
+
+```{r}
+
+ggplot(data = train_binario, aes(x = ALT_36, fill = as.factor(Baselinehistological_staging))) +
+  geom_bar()+
+  labs(title = "Relación ALT.36 - target")
+```
+
+
+### Relación alanina transaminasa semana 48
+
+```{r}
+
+ggplot(data = train_binario, aes(x = ALT_48, fill = as.factor(Baselinehistological_staging))) +
+  geom_bar()+
+  labs(title = "Relación ALT.48 - target")
+```
+
+
+### Relación alanina transaminasa semana 24
+
+```{r}
+
+ggplot(data = train_binario, aes(x = ALT_after_24_w, fill = as.factor(Baselinehistological_staging))) +
+  geom_bar()+
+  labs(title = "Relación ALT.after.24.w - target")
+```
+
+
+### ARN de Base
+
+```{r}
+ggplot(data = train_binario, aes(x = RNA_Base, fill = as.factor(Baselinehistological_staging))) +
+  geom_bar()+
+  labs(title = "Relación RNA.Base - target")
+```
+
+
+### ARN semana 4
+
+```{r}
+
+ggplot(data = train_binario, aes(x = RNA_4, fill = as.factor(Baselinehistological_staging))) +
+  geom_bar()+
+  labs(title = "Relación RNA.4 - target")
+```
+
+
+### ARN semana 12
+
+```{r}
+ggplot(data = train_binario, aes(x = RNA_12, fill = as.factor(Baselinehistological_staging))) +
+  geom_bar()+
+  labs(title = "Relación RNA.12 - target")
+```
+
+
+### ARN al final del tratamiento 
+
+```{r}
+ggplot(data = train_binario, aes(x = RNA_EOT, fill = as.factor(Baselinehistological_staging))) +
+  geom_bar()+
+  labs(title = "Relación RNA.EOT - target")
+```
+
+
+### Factor de elongación del ARN
+
+```{r}
+ggplot(data = train_binario, aes(x = RNA_EF, fill = as.factor(Baselinehistological_staging))) +
+  geom_bar()+
+  labs(title = "Relación RNA.EF - target")
+```
+
+## Modelos
+Ahora vamos a probar un par de modelos 
+
+### K-NN
+
+```{r}
+set.seed(128)
+fit.knn <- train(as.factor(Baselinehistological_staging)~., data=train_binario, method="knn",
+                 metric=metric ,trControl=trainControl)
+knn.k1 <- fit.knn$bestTune 
+print(fit.knn)
+
+plot(fit.knn)
+
+set.seed(128)
+
+#train 
+
+prediction <- predict(fit.knn, newdata=train_binario)
+clase.pred.rf <- ifelse(as.numeric(as.character(prediction)) > 0.5, "1", "0")
+
+# Corregir el cálculo de la matriz de confusión
+cf <- confusionMatrix(as.factor(clase.pred.rf), as.factor(train_binario$Baselinehistological_staging), positive="1", mode = "everything")
+
+print(cf)
+
+#test
+prediction <- predict(fit.knn, newdata=tes_binario)
+clase.pred.rf <- ifelse(as.numeric(as.character(prediction)) > 0.5, "1", "0")
+
+# Corregir el cálculo de la matriz de confusión
+cf <- confusionMatrix(as.factor(clase.pred.rf), as.factor(tes_binario$Baselinehistological_staging), positive="1", mode = "everything")
+
+print(cf)
+```
+
+
+### Árboles de decición
+
+```{r}
+
+set.seed(128)
+control <- rpart.control(minsplit = 4,
+                         minbucket = round(5 / 3),
+                         maxdepth =4,
+                         cp = 0.00001)
+fit.dt <- rpart(Baselinehistological_staging~., data = train_binario, method = 'class', control=control)
+rpart.plot(fit.dt, extra = 106)
+
+prediction <- predict(fit.dt, train_binario, type = 'class')
+cf <- confusionMatrix(prediction, as.factor(train_binario$Baselinehistological_staging), positive = "1", mode= "everything")
+print(cf)
+
+
+prediction <- predict(fit.dt, tes_binario, type = 'class')
+cf <- confusionMatrix(prediction, as.factor(tes_binario$Baselinehistological_staging),positive = "1", mode= "everything")
+print(cf)
+```
+
+
+### Random Forest
+
+```{r}
+
+rf <- randomForest(as.factor(Baselinehistological_staging)~., data=train_binario, importance=TRUE,proximity=TRUE) 
+print(rf)
+
+plot(rf)
+
+#train
+prediction.rf <- predict(rf, train_binario,type="prob")[,2]
+clase.pred.rf=ifelse(prediction.rf>0.5,"1","0")
+unique(clase.pred.rf)
+
+cf <- confusionMatrix(as.factor(clase.pred.rf), as.factor(train_binario$Baselinehistological_staging),positive="1", mode = "everything")
+
+
+print(cf)
+
+# sobre la partición de prueba
+
+prediction.rf <- predict(rf, tes_binario,type="prob")[,2]
+clase.pred.rf=ifelse(prediction.rf>0.5,"1","0")
+unique(clase.pred.rf)
+
+cf <- confusionMatrix(as.factor(clase.pred.rf), as.factor(tes_binario$Baselinehistological_staging),positive="1", mode = "everything")
+
+print(cf)
+
+
+varImp(rf)
+varImpPlot(rf)
+```
+
+### RANDOM FOREST CON HIPERPARÁMETROS
+
+```{r}
+# Definir los hiperparámetros deseados
+ntree <- 3
+max_depth <- 4
+mtry <- sqrt(ncol(train_binario) - 1)  # Usar la raíz cuadrada del número de características - 1
+
+# Ajustar el modelo con los hiperparámetros especificados
+rf_hyper_binario <- randomForest(as.factor(Baselinehistological_staging) ~ .,
+                         data = train_binario,
+                         ntree = ntree,
+                         max_depth = max_depth,
+                         mtry = mtry,
+                         importance = TRUE,
+                         proximity = TRUE)
+
+# Imprimir el modelo
+print(rf_hyper_binario)
+plot(rf_hyper_binario)
+
+# Realizar predicciones sobre la partición de train
+prediction.rf_train_binario <- predict(rf_hyper_binario, train_binario, type = "prob")[, 2]
+clase.pred.rf_train_binario <- ifelse(prediction.rf_train_binario > 0.5, "1", "0")
+
+# Evaluar el desempeño sobre la partición de train
+cf_train_binario <- confusionMatrix(as.factor(clase.pred.rf_train_binario), 
+                            as.factor(train_binario$Baselinehistological_staging),
+                            positive = "1", mode = "everything")
+print(cf_train_binario)
+
+# Realizar predicciones sobre la partición de test
+prediction.rf_tes_binario <- predict(rf_hyper_binario, tes_binario, type = "prob")[, 2]
+clase.pred.rf_tes_binario <- ifelse(prediction.rf_tes_binario > 0.5, "1", "0")
+
+# Evaluar el desempeño sobre la partición de test
+cf_tes_binario <- confusionMatrix(as.factor(clase.pred.rf_tes_binario), 
+                           as.factor(tes_binario$Baselinehistological_staging),
+                           positive = "1", mode = "everything")
+print(cf_tes_binario)
+
+# Obtener la importancia de las variables
+varImp_rf_binario <- varImp(rf_hyper_binario)
+print(varImp_rf_binario)
+
+# Graficar la importancia de las variables
+varImpPlot(rf_hyper_binario)
+```
+
+Ajustamos los mismo hiperparámetros que en el random forest de variables continuas, sin embargo en este si que nos permite el uso de mas árboles antes de la ruptura del modelo.
+Aún así, se sigue apreciando sobreajuste pero menor.
+Sin embargo, no conseguimos mejorar el modelo ya seleccionado.
+
+# Conclusiones
+Nuestro objetivo es predecir correctamente los 1s ya que esto determina los casos críticos de hepatitis. Debido a esto nos interesa elegir el modelo que tenga la mayor sensibilidad, precisión y puntuación F1 ya que la Sensibilidad nos dice qué porcentaje de los 1s reales fueron correctamente identificados, el Valor Predictivo Positivo (Precision) nos dice qué porcentaje de las predicciones positivas (1s) son correctas y el F1 Score es la media armónica de la precisión y la sensibilidad y nos da una medida de la precisión y robustez de del modelo. 
+
+
+Por ello nosotros nos fijamos especialmente en el F1 Score. Comparando todos los modelos deberíamos quedarnos con el modelo de Naive Bayes ya que este valor es del 63.20% en el test ya que es el más alto.
+
+Así, hemos decidido que el mejor modelo para nuestro problema es el **Naive Byaes**.
+
+
+```{r}
+probabilities <- predict(model, val[,-9],type="prob")[,2]
+classes <- as.numeric(probabilities>0.5)
+confusionMatrix(table(classes, val$Baselinehistological_staging),positive="1", mode = "everything")
+```
+
+Podemos observar como el valor de F1 en test y validation es casi igual lo que indica que puede ser un buen modelo.
+
+**Por otro lado, si nos fijamos en los modelos en los que hemos usado los datos binarizados y categorizados hemos probado tres modelos. De estos tres modelos con el que mejores resultados hemos obtenido es el de árboles de decision cuyos porcentajes son: 69.19% de sensibilidad, un 54.47% de precisión y un 60.95% en el F1.
+
+***Vemos que en realidad no hay mucha diferencia con los resultados entre los modelos realizados con los datos con y sin binarizar y categorizar. Aun así podríamos probar más modelos con los datos modificados para ver si obtenemos otro tipo de resultados.
+
+**NUEVO**
+
+Por otro lado, se nos entregó un documento el que se habian hecho ya modelos y estudios el cual concluye que el algoritmo RCS es altamente eficiente y rápido en su operación. Esto se debe a que el algoritmo sólo necesita escanear la base de datos una vez para encontrar combinaciones únicas de valores de características. Además, el algoritmo es capaz de omitir todas las combinaciones de casos relacionados, lo que mejora aún más su eficiencia.
+
+Además, el algoritmo RCS, al ser un algoritmo de búsqueda completa, tiene la capacidad de encontrar todas las soluciones óptimas posibles. Esto es especialmente útil en situaciones donde se requiere una solución óptima.
+
+Finalmente, cuando se utiliza en conjunto con SRBC, el algoritmo RCS ha demostrado ser superior a otros algoritmos de vanguardia. Esto se evidencia en los resultados de las pruebas, donde RCS y SRBC superaron a otros algoritmos en términos de rendimiento.
+
+# Trabajo a Futuro
+
+El trabajo a futuro consistiría en ampliar nuestro análisis de las variables categóricas, explorando la posibilidad de emplear diferentes modelos para ver si logramos mejoras significativas. 
+Además, otro enfoque podría ser reducir la complejidad de nuestros modelos mediante la reducción de variables. Esta estrategia podría reducir el sobreajuste obtenido en ciertos modelos y facilitar su interpretación y aplicación en la práctica.
+
+Teniendo presente siempre que nuestro objetivo principal sigue siendo el mismo: mejorar el rendimiento de nuestros modelos, tratando de predecir el máximo número de pacientes de hepatitis posibles. Especialmente viendo que hasta ahora no han cumplido las expectativas deseadas.
+
+
+
+
+
+
+# Machine learning explicable (**NUEVO**)
+```{r}
+
+
+
+set.seed(128)
+df.train <- train %>%
+     mutate(fmarital=as.factor(Baselinehistological_staging))%>%
+      select(Age,Gender,BMI,Fever,Nausea_Vomiting,Headache,Diarrhea,Fatigue_GeneralizedBoneAche,Jaundice,
+             Epigastric_pain,WBC,RBC,HGB,Plat,AST_1,ALT_1,ALT4,ALT_12,ALT_24,ALT_36,ALT_48,ALT_after_24_w,
+             RNA_Base,RNA_4,RNA_12,RNA_EOT,RNA_EF,Baseline_histological_Grading,Baselinehistological_staging)
+
+df.test <- test %>%
+      mutate(fmarital=as.factor(Baselinehistological_staging))%>%
+      select(Age,Gender,BMI,Fever,Nausea_Vomiting,Headache,Diarrhea,Fatigue_GeneralizedBoneAche,Jaundice,
+             Epigastric_pain,Baseline_histological_Grading,WBC,RBC,HGB,Plat,AST_1,ALT_1,ALT4,ALT_12,ALT_24,ALT_36,ALT_48,
+             ALT_after_24_w,RNA_Base,RNA_4,RNA_12,RNA_EOT,RNA_EF,Baselinehistological_staging)
+
+rf <- randomForest(as.factor(Baselinehistological_staging)~., data=df.train, importance=TRUE,proximity=TRUE) 
+
+# seleccionamos una observacion
+new.test <- df.test[7,-29]
+new.test
+
+explain.rf <- DALEX::explain(model=rf,data=df.train[,-29],y=df.train[,29]=="yes",label="Random Forest")
+
+predict(explain.rf, new.test)
+
+shap.new <- predict_parts(explainer = explain.rf, 
+                      new_observation = new.test, 
+                                 type = "shap",
+                                    B = 25)
+plot(shap.new,show_boxplots=FALSE)
+
+```
+La predicción es "yes", ya que la probabilidad es 0.528 > 0.5. Las variables ALT_24, ALT4, Baseline_histological_Grading y RNA_4 están asociadas a con esa predicción positiva mientras que el resto de variables indican que la predicción es negativa.
+
+Ahora probamos con el dato número uno:
+```{r}
+
+new.test <- df.test[1,-29]
+new.test
+
+predict(explain.rf, new.test)
+
+shap.new <- predict_parts(explainer = explain.rf, 
+                      new_observation = new.test, 
+                                 type = "shap",
+                                    B = 25)
+plot(shap.new,show_boxplots=FALSE)
+```
+En este caso la predicción es "no" con una probabilidad de 0.45 < 0.5, siendo ALT_48 y ALT_36 las únicas variables que tienen una predicción positiva. Podemos observar como hay varias variables como RNA_EF o RNA_12 con una gran predicción negativa.
+
+
+
+
+
+
+## Contrafácticos
+```{r}
+
+### EJEMPLO CON EL ALGORITMO MOC
+
+# Entrenamos un modelo Random Forest para predecir Baselinehistological_staging
+# Quitamos la observación 680 del conjunto de train puesto que la usaremos para buscar sus contrafácticos
+set.seed(20210816)
+rf = randomForest(as.factor(Baselinehistological_staging)~. , data = train[-680,])
+
+
+predictor = iml::Predictor$new(rf, type = "prob") 
+# Punto de interés para buscar contrafácticos
+x_interest = train[680, ]
+# Predicción de la probabilidad de cada clase
+predictor$predict(x_interest) 
+
+
+
+# Ponemos las opciones para el algoritmo
+moc_classif = MOCClassif$new(
+  predictor, epsilon = 0, fixed_features = c("Age", "Gender"))
+# Sacamos los contrafácticosv 
+cfactuals = invisible(moc_classif$find_counterfactuals(
+   x_interest, desired_class = "1", desired_prob = c(0.6, 1)))
+
+# Observamos los contrafácticos logrados
+print(cfactuals)
+
+head(cfactuals$predict(), 3)
+
+# Filtramos por aquellos que son válidos, es decir, aquellos que tienen la predicción deseada
+cfactuals$subset_to_valid()
+nrow(cfactuals$train)
+
+head(cfactuals$train,3)
+
+# Pintamos las variables más importantes para lograr el cambio deseado
+# Setting subset_zero = TRUE excludes all unchanged features from the plot.
+cfactuals$plot_freq_of_feature_changes(subset_zero = TRUE)
+
+# Vemos como las variables más importantes son RNA_EF, BMI y RNA_EOT
+
+# En azul el punto de interés y en gris los contrafácticos
+cfactuals$plot_parallel(feature_names = names(
+  cfactuals$get_freq_of_feature_changes()), digits_min_max = 2L)
+
+
+```
